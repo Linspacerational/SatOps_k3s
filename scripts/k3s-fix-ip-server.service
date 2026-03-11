@@ -1,0 +1,13 @@
+[Unit]
+Description=Fix K3S Server IP before k3s starts
+Before=k3s.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/k3s-fix-ip-server.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

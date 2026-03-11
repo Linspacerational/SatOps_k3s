@@ -1,0 +1,13 @@
+[Unit]
+Description=Fix K3S Agent IP before k3s-agent starts
+Before=k3s-agent.service
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/k3s-fix-ip.sh
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

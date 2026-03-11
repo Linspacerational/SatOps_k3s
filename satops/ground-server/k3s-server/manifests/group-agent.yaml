@@ -1,0 +1,107 @@
+# ================================================================
+# SatOps Group Agent - Kubernetes Deployment (L3)
+#
+# 部署到 kubeedge (NVIDIA Jetson Orin)，模拟 L3 群组管理 Agent
+# 使用 nodeSelector 限制只在 kubeedge 上运行
+#
+# 协议端口:
+#   - HTTP 8081 (NodePort 30081): API / 接收 Edge 上报 + 地面指令
+# ================================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: group-agent
+  namespace: satops
+  labels:
+    app: group-agent
+    app.kubernetes.io/name: group-agent
+    app.kubernetes.io/component: satellite-l3
+    app.kubernetes.io/part-of: satops
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app: group-agent
+  template:
+    metadata:
+      labels:
+        app: group-agent
+        app.kubernetes.io/name: group-agent
+        app.kubernetes.io/component: satellite-l3
+        satops.io/role: group-agent
+    spec:
+      # 只调度到 kubeedge 节点
+      nodeSelector:
+        kubernetes.io/hostname: kubeedge
+      tolerations:
+        - key: "node.kubernetes.io/not-ready"
+          operator: "Exists"
+          effect: "NoExecute"
+          tolerationSeconds: 300
+        - key: "node.kubernetes.io/unreachable"
+          operator: "Exists"
+          effect: "NoExecute"
+          tolerationSeconds: 300
+      containers:
+        - name: group-agent
+          image: satops/group-agent:latest
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: http
+              containerPort: 8081
+              protocol: TCP
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+            - name: GROUP_ID
+              value: "GROUP-001"
+            - name: GROUND_SERVER_URL
+              value: "http://__GROUND_SERVER_IP__:__GROUND_SERVER_PORT__"
+            - name: REPORT_INTERVAL
+              value: "60"
+          resources:
+            requests:
+              cpu: 200m
+              memory: 256Mi
+            limits:
+              cpu: 2000m
+              memory: 2Gi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 30
+            timeoutSeconds: 5
+            failureThreshold: 3
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 5
+            periodSeconds: 10
+            timeoutSeconds: 3
+      restartPolicy: Always
+
+---
+# Service: 暴露 Group Agent
+apiVersion: v1
+kind: Service
+metadata:
+  name: group-agent
+  namespace: satops
+  labels:
+    app: group-agent
+spec:
+  type: NodePort
+  selector:
+    app: group-agent
+  ports:
+    - name: http
+      port: 8081
+      targetPort: http
+      nodePort: 30081
+      protocol: TCP

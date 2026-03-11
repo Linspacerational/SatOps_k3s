@@ -1,0 +1,71 @@
+# ================================================================
+# SatOps 传感器服务 - Kubernetes Deployment
+#
+# 模拟卫星传感器数据采集服务（后续可替换为真实传感器接口）
+# ================================================================
+
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: sensor-service
+  namespace: satops
+  labels:
+    app: sensor-service
+    app.kubernetes.io/name: sensor-service
+    app.kubernetes.io/component: satellite
+    app.kubernetes.io/part-of: satops
+spec:
+  selector:
+    matchLabels:
+      app: sensor-service
+  template:
+    metadata:
+      labels:
+        app: sensor-service
+        app.kubernetes.io/name: sensor-service
+    spec:
+      nodeSelector:
+        kubernetes.io/arch: arm64
+      tolerations:
+        - key: "node.kubernetes.io/not-ready"
+          operator: "Exists"
+          effect: "NoExecute"
+          tolerationSeconds: 300
+      containers:
+        - name: sensor
+          # 使用轻量 Python 镜像运行传感器采集
+          image: satops/edge-agent:latest
+          imagePullPolicy: IfNotPresent
+          command: ["python", "-c"]
+          args:
+            - |
+              import time, json, os, random
+              from datetime import datetime, timezone
+              satellite_id = os.environ.get('SATELLITE_ID', 'unknown')
+              print(f'[sensor-service] 传感器服务启动: {satellite_id}')
+              while True:
+                  data = {
+                      'satellite_id': satellite_id,
+                      'timestamp': datetime.now(timezone.utc).isoformat(),
+                      'sensors': {
+                          'temperature_c': round(random.uniform(20, 60), 1),
+                          'voltage_v': round(random.uniform(3.2, 4.2), 2),
+                          'current_ma': round(random.uniform(100, 800), 1),
+                          'solar_panel_w': round(random.uniform(0, 15), 2),
+                      }
+                  }
+                  print(json.dumps(data), flush=True)
+                  time.sleep(10)
+          env:
+            - name: SATELLITE_ID
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          resources:
+            requests:
+              cpu: 50m
+              memory: 32Mi
+            limits:
+              cpu: 100m
+              memory: 64Mi
+      restartPolicy: Always

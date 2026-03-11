@@ -1,0 +1,48 @@
+# ================================================================
+# SatOps Edge Agent - 多架构 Dockerfile (L4)
+# 
+# 目标平台: linux/arm64 (树莓派 pi01)
+# 基础镜像: 使用阿里云镜像加速
+#
+# 协议端口:
+#   - HTTP 8080: API / 指令接收（星间/星地链路）
+#   - UDP  9000: Basilisk 仿真遥测数据接收（仿真数据通道）
+# ================================================================
+
+FROM docker.m.daocloud.io/library/python:3.11-slim
+
+LABEL maintainer="SatOps Team"
+LABEL description="SatOps Edge Agent - 卫星边缘执行 Agent (L4)"
+
+# 使用国内 pip 镜像
+ENV PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \
+    PIP_TRUSTED_HOST=mirrors.aliyun.com \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
+
+# 安装依赖
+COPY raspberry-pi/edge-agent/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 复制代码
+COPY raspberry-pi/edge-agent/ /app/edge_agent/
+
+# 环境变量（运行时由 K8s manifest 注入，此处仅为默认值）
+# ❗ IP 地址不在此处硬编码，统一由 .env + K8s manifest 管理
+ENV SATELLITE_ID=SAT-EDGE-001 \
+    GROUND_SERVER_URL=http://localhost:8900 \
+    GROUP_AGENT_URL=http://localhost:30081 \
+    REPORT_INTERVAL=30 \
+    COLLECT_INTERVAL=5 \
+    UDP_SIM_PORT=9000
+
+EXPOSE 8080
+EXPOSE 9000/udp
+
+# 健康检查
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8080/health')" || exit 1
+
+CMD ["python", "-m", "edge_agent.run"]

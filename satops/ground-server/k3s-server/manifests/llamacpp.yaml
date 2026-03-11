@@ -1,0 +1,105 @@
+# ================================================================
+# SatOps llama.cpp - Kubernetes Deployment
+#
+# 在树莓派上部署 llama.cpp 本地小模型服务
+# 用于 L3 Group Agent 的本地推理
+# 
+# 注意: 此为预留模板，需要先下载 GGUF 模型文件到节点
+# ================================================================
+
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: llamacpp
+  namespace: satops
+  labels:
+    app: llamacpp
+    app.kubernetes.io/name: llamacpp
+    app.kubernetes.io/component: llm
+    app.kubernetes.io/part-of: satops
+spec:
+  replicas: 0  # 默认不部署，需要时手动 scale 到 1
+  selector:
+    matchLabels:
+      app: llamacpp
+  template:
+    metadata:
+      labels:
+        app: llamacpp
+        app.kubernetes.io/name: llamacpp
+    spec:
+      nodeSelector:
+        kubernetes.io/hostname: kubeedge
+      tolerations:
+        - key: "node.kubernetes.io/not-ready"
+          operator: "Exists"
+          effect: "NoExecute"
+          tolerationSeconds: 300
+      containers:
+        - name: llamacpp
+          # 需要构建 ARM64 的 llama.cpp 镜像或挂载宿主机二进制
+          image: satops/llamacpp-arm64:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--model"
+            - "/models/qwen2.5-3b-instruct-q4_0.gguf"
+            - "--ctx-size"
+            - "2048"
+            - "--threads"
+            - "4"
+            - "--port"
+            - "8080"
+            - "--host"
+            - "0.0.0.0"
+          ports:
+            - name: http
+              containerPort: 8080
+              protocol: TCP
+          volumeMounts:
+            - name: models
+              mountPath: /models
+              readOnly: true
+          resources:
+            requests:
+              cpu: "2"
+              memory: 2Gi
+            limits:
+              cpu: "4"
+              memory: 4Gi
+          livenessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 30
+            timeoutSeconds: 10
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+      volumes:
+        - name: models
+          hostPath:
+            path: /opt/satops/models
+            type: DirectoryOrCreate
+      restartPolicy: Always
+
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: llamacpp
+  namespace: satops
+  labels:
+    app: llamacpp
+spec:
+  type: ClusterIP
+  selector:
+    app: llamacpp
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+      protocol: TCP

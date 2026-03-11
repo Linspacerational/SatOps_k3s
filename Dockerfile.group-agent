@@ -1,0 +1,50 @@
+# ================================================================
+# SatOps Group Agent - Dockerfile (L3)
+# 
+# 目标平台: linux/arm64 (NVIDIA Jetson Orin - kubeedge)
+# 基础镜像: 使用阿里云镜像加速
+#
+# 职责:
+#   - 管理 3-5 颗 L4 Edge Agent
+#   - 汇聚异常检测结果
+#   - 本地 LLM 推理 (llama.cpp 3B, 可选)
+#   - 向地面服务器上报
+#
+# 协议端口:
+#   - HTTP 8081: API / 接收 Edge Agent 上报 + 地面指令
+# ================================================================
+
+FROM docker.m.daocloud.io/library/python:3.11-slim
+
+LABEL maintainer="SatOps Team"
+LABEL description="SatOps Group Agent - 卫星群组管理 Agent (L3)"
+
+# 使用国内 pip 镜像
+ENV PIP_INDEX_URL=https://mirrors.aliyun.com/pypi/simple/ \
+    PIP_TRUSTED_HOST=mirrors.aliyun.com \
+    PYTHONUNBUFFERED=1 \
+    PYTHONDONTWRITEBYTECODE=1
+
+WORKDIR /app
+
+# 安装依赖
+COPY jetson/group-agent/requirements.txt /app/requirements.txt
+RUN pip install --no-cache-dir -r requirements.txt
+
+# 复制代码
+COPY jetson/group-agent/ /app/group_agent/
+
+# 环境变量
+# ❗ IP 地址不在此处硬编码，统一由 .env + K8s manifest 管理
+ENV GROUP_ID=GROUP-001 \
+    GROUND_SERVER_URL=http://localhost:8900 \
+    REPORT_INTERVAL=60 \
+    LLAMA_CPP_URL=""
+
+EXPOSE 8081
+
+# 健康检查
+HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
+    CMD python -c "import urllib.request; urllib.request.urlopen('http://localhost:8081/health')" || exit 1
+
+CMD ["python", "-m", "group_agent.run"]
